@@ -1,0 +1,7 @@
+﻿bin/
+obj/
+BC.Corp_Release/
+*_dump/
+*.user
+*.suo
+.vs/
