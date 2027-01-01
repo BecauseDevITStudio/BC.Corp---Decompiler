@@ -5,32 +5,33 @@
 <h1 align="center">BC.Corp</h1>
 
 <p align="center">
-  Multi-language decompiler and live code inspector written in C# using Visual Studio Code.
+  .NET C# decompiler, native PE static inspector, and live code editor written in C# using Visual Studio Code.
 </p>
 
-BC.Corp lets you open compiled binaries and archives, inspect their structure, and write or edit code directly inside the app during inspection. It scored **9.5 / 10** across its internal test suite and is ready for everyday static inspection.
+BC.Corp lets you open compiled binaries, source files, folders, and archives, inspect their structure statically, and edit opened code directly inside the app.
 
 ## Supported Languages & Targets
 
-| Target / Language | Status |
+| Target / Language | Mode |
 | --- | --- |
-| Rust | Supported |
-| Go | Supported |
-| C++ | Supported |
-| C# | Supported |
-| Python | Supported |
-| `.exe` / `.dll` / `ZIP` / Folders | Supported |
+| C# (`.NET` `.exe` / `.dll`) | Full decompilation via `ICSharpCode.Decompiler` |
+| Native PE (`.exe` / `.dll` / `.pyd`) | PE headers, sections, referenced DLLs, and ASCII strings (`PE_Headers.txt`, `Referenced_DLLs.txt`, `ASCII_Strings.txt`) |
+| Rust / Go / C++ / Python source files | Direct text viewing, syntax highlighting, and in-place editing |
+| `ZIP` / Archives / Folders | Static extraction and workspace browsing |
 | UI Languages: English (`EN`) & Russian (`RU`) | Supported |
 
 ## Key Features
 
-- **Live in-place code editing** — write, customize, or extend code directly inside BC.Corp while inspecting `ZIP` archives, `.exe` binaries, and any other opened target without switching to external editors.
-- **AutoSave & tabbed workspace** — toggle `AutoSave: ON` in the toolbar, track `Saved edits` in the status bar, and switch between `PE_Info.txt` and opened code tabs.
+- **Live in-place code editing** — edit opened files and decompiled views directly inside BC.Corp with `Save` (`Ctrl+S`) and local edit persistence.
+- **AutoSave & tabbed workspace** — toggle `AutoSave: ON` in the toolbar, track `Saved edits` in the status bar, and switch between `PE_Info.txt`, `PE_Headers.txt`, and code tabs.
 - **Bilingual interface** — switch between English (`EN`) and Russian (`RU`) directly from the top toolbar.
-- **Readable code inspection** — open compiled programs, inspect PE reports (`PE_Info.txt`), and browse generated `CSharp`, `Cpp_Headers`, and `Python_Stubs` trees.
-- **Multi-language workflow** — analyze Rust, Go, C++, C#, and Python targets inside a single workspace.
-- **Built-in navigation & actions** — filter by file or class name, search paths (`Go / Find`), filter by section (`All sections`, `C#`, `C++`, `Python`, `Info`), copy, dump, or save changes via `Save` / `Save As`.
-- **Static inspection hardening (latest patch)** — improved safety handling while parsing files statically without executing them.
+- **Direct PE inspection without fake stubs** — inspects `.NET` assemblies into `CSharp` trees and reads real headers, sections, referenced DLL names, and ASCII strings for native PE binaries.
+- **Built-in navigation & actions** — filter by file or class name, search paths (`Go / Find`), filter by section (`All sections`, `C#`, `C++`, `Python`, `Rust`, `Go`, `Info`), and copy code.
+- **Static inspection without execution** — reads file structure statically without launching inspected binaries.
+
+## Source Code & License
+
+Full source code (`Program.cs`, `mini_studio.csproj`, `bc_corp.ico`, and `square-loop.svg`) is published openly in this repository under the **MIT License** (`LICENSE`), so anyone can inspect how the app works or build the `.exe` locally.
 
 ## How to Run
 
@@ -38,7 +39,7 @@ BC.Corp lets you open compiled binaries and archives, inspect their structure, a
 
 Source files (`Program.cs`, `mini_studio.csproj`, `bc_corp.ico`) are not needed for this option.
 
-1. Open the **Releases** tab on GitHub and select **BC.Corp Decompiler v2.0.0**.
+1. Open the **Releases** tab on GitHub and select the latest release.
 2. Download the `.exe` asset.
 3. Launch the `.exe` and open a file, archive, or folder.
 
@@ -47,27 +48,21 @@ Source files (`Program.cs`, `mini_studio.csproj`, `bc_corp.ico`) are not needed 
 1. Download the repository ZIP (and extract its contents) or download `Program.cs`, `mini_studio.csproj`, and optionally `bc_corp.ico`.
 2. Open the folder in Visual Studio Code and run `dotnet run`.
 
-## Test Results
-
-BC.Corp scored **9.5 / 10** in internal testing on real targets:
-
-- **WinLocker** — inspected and unpacked statically.
-- **ShareX** — opened completely for full code reading.
-- **Internal test suite** — scored **9.5 / 10**.
-
 ## Tech Stack
 
-- **Language:** C#
+- **Language:** C# (`.NET 10`, Windows Forms)
+- **Decompiler Engine:** `ICSharpCode.Decompiler`
 - **IDE:** Visual Studio Code
 
 ## Roadmap
 
-- [x] **In-place code editing** — write, customize, and extend code directly inside the decompiled view across `ZIP`, `.exe`, and other opened targets.
-- [ ] **Deeper inspection tools** — continued improvements to code readability and navigation across supported languages.
+- [x] **In-place code editing** — edit opened files and decompiled views directly inside the workspace.
+- [x] **Direct native PE reports** — replaced placeholder stubs with `PE_Headers.txt`, `Referenced_DLLs.txt`, and `ASCII_Strings.txt`.
+- [ ] **Deeper inspection tools** — continued improvements to code readability and navigation.
 
 ## Safety Notice
 
-Static inspection reads file structure without running the binary, so it does not replace OS-level isolation. Never execute screen lockers (such as WinLocker) or other untrusted binaries on your main system. Using an isolated virtual machine is also recommended until further developer approval and upcoming security patches.
+Static inspection reads file structure without running the binary, so it does not replace OS-level isolation. Never execute screen lockers (such as WinLocker) or other untrusted binaries on your main system. Using an isolated virtual machine is recommended when inspecting untrusted files.
 
 ## Screenshots
 
