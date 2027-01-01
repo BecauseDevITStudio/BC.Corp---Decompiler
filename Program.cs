@@ -480,9 +480,9 @@ try
 {
 using var fs = new FileStream(activeArchivePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
 using var zip = new ZipArchive(fs, ZipArchiveMode.Update, false, Encoding.UTF8);
-var old = zip.GetEntry(key);
+var old = zip.GetEntry(key) ?? zip.Entries.FirstOrDefault(e => string.Equals(e.Name, vf.Name, StringComparison.OrdinalIgnoreCase)); string targetEntry = old?.FullName ?? key;
 if (old != null) old.Delete();
-var created = zip.CreateEntry(key, CompressionLevel.Optimal);
+var created = zip.CreateEntry(targetEntry, CompressionLevel.Optimal);
 using Stream es = created.Open();
 using var sw = new StreamWriter(es, new UTF8Encoding(false));
 sw.Write(content);
@@ -556,7 +556,7 @@ private async Task PickFilesAsync()
 using var dlg = new OpenFileDialog
 {
 Multiselect = true,
-Filter = "All files (.)|."
+Filter = "All files (*.*)|*.*"
 };
 if (dlg.ShowDialog(this) == DialogResult.OK)
 {
@@ -646,7 +646,7 @@ private static string[] CollectFiles(string root)
 {
 try
 {
-return Directory.EnumerateFiles(root, ".", SearchOption.AllDirectories)
+return Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
 .OrderByDescending(f =>
 {
 string ext = Path.GetExtension(f).ToLowerInvariant();
@@ -818,6 +818,7 @@ Tag = key
 };
 header.Paint += (_, pe) =>
 {
+    using var tabFont = new Font("Segoe UI", 9f);
 bool isAct = (header.Tag as string) == activeTabKey;
 pe.Graphics.Clear(isAct ? BgEditor : BgHeader);
 if (isAct)
@@ -830,7 +831,7 @@ string shortTitle = vf.Name.Length > 15 ? vf.Name.Substring(0, 13) + ".." : vf.N
 TextRenderer.DrawText(
 pe.Graphics,
 shortTitle,
-new Font("Segoe UI", 9f),
+tabFont,
 new Rectangle(24, 2, header.Width - 46, header.Height - 4),
 isAct ? Color.White : Color.FromArgb(162, 174, 194),
 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis
@@ -838,7 +839,7 @@ TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllip
 TextRenderer.DrawText(
 pe.Graphics,
 "x",
-new Font("Segoe UI", 9f),
+tabFont,
 new Rectangle(header.Width - 22, 2, 18, header.Height - 4),
 Color.FromArgb(170, 180, 198),
 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter
@@ -908,8 +909,8 @@ string kwRx = tag == "Python"
 : @"\b(using|namespace|public|private|internal|protected|static|sealed|class|struct|enum|interface|void|var|new|return|if|else|foreach|for|while|try|catch|async|await|null|true|false)\b";
 string tpRx = @"\b(int|uint|long|short|byte|bool|float|double|char|string|object|IntPtr|Guid|Task)\b";
 string dq = ((char)34).ToString();
-string stRx = dq + "[^" + dq + "\r\n]" + dq;
-string cmRx = tag == "Python" ? @"#[^\r\n]" : @"//[^\r\n]*";
+string stRx = dq + "[^" + dq + "\r\n]*" + dq;
+string cmRx = tag == "Python" ? @"#[^\r\n]*" : @"//[^\r\n]*";
 foreach (Match m in Regex.Matches(text, tpRx)) { rtb.Select(m.Index, m.Length); rtb.SelectionColor = tp; }
 foreach (Match m in Regex.Matches(text, kwRx)) { rtb.Select(m.Index, m.Length); rtb.SelectionColor = kw; }
 foreach (Match m in Regex.Matches(text, stRx)) { rtb.Select(m.Index, m.Length); rtb.SelectionColor = st; }
