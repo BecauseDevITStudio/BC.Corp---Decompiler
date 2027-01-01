@@ -1,4 +1,4 @@
-﻿#nullable disable
+#nullable disable
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -198,6 +198,7 @@ internal sealed class BcCorpWindow : Form
         clearBtn.Click += (_, _) =>
         {
             loadedBundles.Clear();
+            activeArchivePath = "";
             tree.Nodes.Clear();
             openTabs.Clear();
             activeTabKey = "";
@@ -471,7 +472,7 @@ if (!string.IsNullOrEmpty(vf.DiskPath) && File.Exists(vf.DiskPath))
 string ext = Path.GetExtension(vf.DiskPath).ToLowerInvariant();
 if (ext != ".exe" && ext != ".dll" && ext != ".pyd")
 {
-try { File.WriteAllText(vf.DiskPath, content, Encoding.UTF8); } catch { }
+try { File.WriteAllText(vf.DiskPath, content, Encoding.UTF8); } catch (Exception fex) { statusLabel.Text = " BC.Corp | Disk save error: " + fex.Message; return; }
 }
 }
 if (!string.IsNullOrEmpty(activeArchivePath) && File.Exists(activeArchivePath)
@@ -481,12 +482,20 @@ try
 {
 using var fs = new FileStream(activeArchivePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
 using var zip = new ZipArchive(fs, ZipArchiveMode.Update, false, Encoding.UTF8);
-var old = zip.GetEntry(key) ?? zip.Entries.FirstOrDefault(e => string.Equals(e.Name, vf.Name, StringComparison.OrdinalIgnoreCase)); string targetEntry = old?.FullName ?? key;
-if (old != null) old.Delete();
-var created = zip.CreateEntry(targetEntry, CompressionLevel.Optimal);
-using Stream es = created.Open();
-using var sw = new StreamWriter(es, new UTF8Encoding(false));
-sw.Write(content);
+var old = zip.GetEntry(key) ?? zip.Entries.SingleOrDefault(e => string.Equals(e.FullName.Replace('\\', '/'), key, StringComparison.OrdinalIgnoreCase));
+                    if (old != null)
+                    {
+                        string targetEntry = old.FullName;
+                        old.Delete();
+                        var created = zip.CreateEntry(targetEntry, CompressionLevel.Optimal);
+                        using Stream es = created.Open();
+                        using var sw = new StreamWriter(es, new UTF8Encoding(false));
+                        sw.Write(content);
+                    }
+                    else
+                    {
+                        statusLabel.Text = " BC.Corp | Saved to edits DB (archive entry path not matched): " + key;
+                    }
 }
 catch (Exception zex) { statusLabel.Text = " BC.Corp | ZIP error: " + zex.Message; return; }
 }
@@ -586,6 +595,7 @@ foreach (string item in inputs)
 {
 if (Directory.Exists(item))
 {
+                activeArchivePath = "";
 statusLabel.Text = T("  BC.Corp | \u0421\u043A\u0430\u043D\u0438\u0440\u0443\u044E \u043F\u0430\u043F\u043A\u0443: ", "  BC.Corp | Scanning folder: ") + Path.GetFileName(item) + "...";
 filesToInspect.AddRange(CollectFiles(item));
 }
@@ -601,6 +611,7 @@ filesToInspect.AddRange(CollectFiles(tmp));
 }
 else if (File.Exists(item))
 {
+                activeArchivePath = "";
 filesToInspect.Add(item);
 }
 }
@@ -641,7 +652,7 @@ CreateNoWindow = true,
 UseShellExecute = false
 };
 using var proc = Process.Start(psi);
-proc?.WaitForExit();
+if (proc != null) { proc.WaitForExit(); if (proc.ExitCode != 0) throw new IOException("tar.exe exit code " + proc.ExitCode); }
 }
 private static string[] CollectFiles(string root)
 {
@@ -678,9 +689,9 @@ _ => "Info"
 string body = info.Length > 4 * 1024 * 1024
 ? "Binary file: " + info.Name + " (" + info.Length.ToString("N0") + " bytes)"
 : File.ReadAllText(filePath, Encoding.UTF8);
-string key = MakeEditKey("Files", info.Name);
+string pathHash = Math.Abs(filePath.ToLowerInvariant().GetHashCode()).ToString("X8"); string key = MakeEditKey("Files/" + pathHash, info.Name);
 if (editsDb.TryGetValue(key, out string savedBody)) body = savedBody;
-list.Add(new VirtualFile("Files", info.Name, tag, body) { DiskPath = filePath });
+string folderTag = "Files/" + Math.Abs(filePath.ToLowerInvariant().GetHashCode()).ToString("X8"); list.Add(new VirtualFile(folderTag, info.Name, tag, body) { DiskPath = filePath });
 return new FileBundle(info.Name, list);
 }
 bool hasMeta = false;
@@ -753,17 +764,14 @@ catch (Exception dex) { list.Add(new VirtualFile("Info", "Decompile_Error.txt", 
                 {
                     foreach (var sec in headers.SectionHeaders)
                     {
-                        int span = Math.Max(sec.VirtualSize, sec.SizeOfRawData);
-                        if (rva >= sec.VirtualAddress && rva < sec.VirtualAddress + span)
-                            return sec.PointerToRawData + (rva - sec.VirtualAddress);
+                        int rel = rva - sec.VirtualAddress; if (rel >= 0 && rel < sec.SizeOfRawData) { int rawOff = sec.PointerToRawData + rel; if (rawOff >= 0 && rawOff < rawBytes.Length) return rawOff; }
                     }
                     return -1;
                 }
                 string ReadCString(int off)
                 {
                     if (off < 0 || off >= rawBytes.Length) return "";
-                    int end = Array.IndexOf(rawBytes, (byte)0, off);
-                    if (end < 0) end = rawBytes.Length;
+                    int limit = Math.Min(rawBytes.Length, off + 260); int end = Array.IndexOf(rawBytes, (byte)0, off, limit - off); if (end < 0) end = limit;
                     return Encoding.ASCII.GetString(rawBytes, off, end - off);
                 }
                 int descOff = RvaToOffset(impDir.RelativeVirtualAddress);
@@ -788,6 +796,16 @@ catch (Exception dex) { list.Add(new VirtualFile("Info", "Decompile_Error.txt", 
             if (strings.Count > 0)
             {
                 list.Add(new VirtualFile("Info", "ASCII_Strings.txt", "Info", string.Join(Environment.NewLine, strings)));
+            }
+            string utf16 = Encoding.Unicode.GetString(rawBytes);
+            var uniStrings = Regex.Matches(utf16, @"[\x20-\x7E]{6,120}")
+                .Select(m => m.Value)
+                .Distinct()
+                .Take(2000)
+                .ToList();
+            if (uniStrings.Count > 0)
+            {
+                list.Add(new VirtualFile("Info", "UTF16_Strings.txt", "Info", string.Join(Environment.NewLine, uniStrings)));
             }
         }
         catch (Exception ex)
@@ -969,7 +987,7 @@ ActivateTab(openTabs.Keys.First());
 }
 private static void ApplySyntaxColors(RichTextBox rtb, string tag)
 {
-string text = rtb.Text;
+if (rtb.TextLength > 150000) return; string text = rtb.Text;
 rtb.SuspendLayout();
 rtb.SelectAll();
 rtb.SelectionColor = Color.FromArgb(212, 212, 212);
