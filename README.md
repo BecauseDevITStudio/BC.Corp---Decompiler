@@ -20,14 +20,32 @@ BC.Corp lets you open compiled binaries and archives, inspect their structure, a
 | C# | Supported |
 | Python | Supported |
 | `.exe` / `.dll` / `ZIP` / Folders | Supported |
+| UI Languages: English (`EN`) & Russian (`RU`) | Supported |
 
 ## Key Features
 
 - **Live in-place code editing** — write, customize, or extend code directly inside BC.Corp while inspecting `ZIP` archives, `.exe` binaries, and any other opened target without switching to external editors.
+- **AutoSave & tabbed workspace** — toggle `AutoSave: ON` in the toolbar, track `Saved edits` in the status bar, and switch between `PE_Info.txt` and opened code tabs.
+- **Bilingual interface** — switch between English (`EN`) and Russian (`RU`) directly from the top toolbar.
 - **Readable code inspection** — open compiled programs, inspect PE reports (`PE_Info.txt`), and browse generated `CSharp`, `Cpp_Headers`, and `Python_Stubs` trees.
 - **Multi-language workflow** — analyze Rust, Go, C++, C#, and Python targets inside a single workspace.
-- **Built-in navigation & actions** — filter by file or class name, search paths (`Go / Find`), filter by section (`All sections`), copy, dump, or save changes via `Save As`.
+- **Built-in navigation & actions** — filter by file or class name, search paths (`Go / Find`), filter by section (`All sections`, `C#`, `C++`, `Python`, `Info`), copy, dump, or save changes via `Save` / `Save As`.
 - **Static inspection hardening (latest patch)** — improved safety handling while parsing files statically without executing them.
+
+## How to Run
+
+### Option 1: Ready-to-use `.exe` (recommended)
+
+Source files (`Program.cs`, `mini_studio.csproj`, `bc_corp.ico`) are not needed for this option.
+
+1. Open the **Releases** tab on GitHub and select **BC.Corp Decompiler v2.0.0**.
+2. Download the `.exe` asset.
+3. Launch the `.exe` and open a file, archive, or folder.
+
+### Option 2: Build from source (optional)
+
+1. Download the repository ZIP (and extract its contents) or download `Program.cs`, `mini_studio.csproj`, and optionally `bc_corp.ico`.
+2. Open the folder in Visual Studio Code and run `dotnet run`.
 
 ## Test Results
 
