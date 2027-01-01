@@ -62,6 +62,8 @@ internal sealed class BcCorpWindow : Form
     private bool treeExpanded = true;
     private string activeArchivePath = "";
     private readonly Dictionary<VirtualFile, string> fileArchives = new Dictionary<VirtualFile, string>();
+    private readonly Dictionary<string, string> tempDirArchives = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Encoding> fileEncodings = new Dictionary<string, Encoding>(StringComparer.OrdinalIgnoreCase);
     private bool isBusy;
     private readonly Font editorFont = new Font("Consolas", 10.5f);
     private string activeTabKey = "";
@@ -205,6 +207,8 @@ internal sealed class BcCorpWindow : Form
             tree.Nodes.Clear();
             foreach (var t in openTabs.Values) { t.Editor.Dispose(); t.Header.Dispose(); }
             fileArchives.Clear();
+            tempDirArchives.Clear();
+            fileEncodings.Clear();
             openTabs.Clear();
             activeTabKey = "";
             tabStrip.Controls.Clear();
@@ -478,7 +482,7 @@ bool isTempExtract = !string.IsNullOrEmpty(vf.DiskPath) && vf.DiskPath.IndexOf("
 string ext = Path.GetExtension(vf.DiskPath).ToLowerInvariant();
 if (ext != ".exe" && ext != ".dll" && ext != ".pyd")
 {
-try { File.WriteAllText(vf.DiskPath, content, Encoding.UTF8); } catch (Exception fex) { statusLabel.Text = " BC.Corp | Disk save error: " + fex.Message; return; }
+try { Encoding saveEnc = fileEncodings.TryGetValue(vf.DiskPath, out Encoding origEnc) ? origEnc : new UTF8Encoding(false); File.WriteAllText(vf.DiskPath, content, saveEnc); } catch (Exception fex) { statusLabel.Text = " BC.Corp | Disk save error: " + fex.Message; return; }
 }
 }
 string targetZip = fileArchives.TryGetValue(vf, out string boundZip) ? boundZip : activeArchivePath; if (!string.IsNullOrEmpty(targetZip) && File.Exists(targetZip)
@@ -614,6 +618,7 @@ statusLabel.Text = T("  BC.Corp | \u0420\u0430\u0441\u043F\u0430\u043A\u043E\u04
 string tmp = Path.Combine(Path.GetTempPath(), "BC.Corp_work", Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(tmp);
 tempDirs.Add(tmp);
+                    tempDirArchives[Path.GetFullPath(tmp) + Path.DirectorySeparatorChar] = item;
 await Task.Run(() => ExtractArchive(item, tmp));
 filesToInspect.AddRange(CollectFiles(tmp));
 }
@@ -632,7 +637,7 @@ VirtualFile first = null;
 foreach (string path in filesToInspect.Distinct(StringComparer.OrdinalIgnoreCase))
 {
 statusLabel.Text = T("  BC.Corp | \u0420\u0430\u0437\u0431\u0438\u0440\u0430\u044E: ", "  BC.Corp | Inspecting: ") + Path.GetFileName(path) + "...";
-string itemArchive = fileArchives.Values.FirstOrDefault() ?? ""; FileBundle bundle = await Task.Run(() => InspectFile(path)); if (!string.IsNullOrEmpty(activeArchivePath) && path.IndexOf("BC.Corp_work", StringComparison.OrdinalIgnoreCase) >= 0) { foreach (var vfItem in bundle.Files) fileArchives[vfItem] = activeArchivePath; }
+FileBundle bundle = await Task.Run(() => InspectFile(path)); string fullP = Path.GetFullPath(path); string srcArch = tempDirArchives.FirstOrDefault(kv => fullP.StartsWith(kv.Key, StringComparison.OrdinalIgnoreCase)).Value; if (!string.IsNullOrEmpty(srcArch)) { foreach (var vfItem in bundle.Files) fileArchives[vfItem] = srcArch; }
 loadedBundles.Add(bundle);
 first ??= bundle.Files.FirstOrDefault();
 }
@@ -693,16 +698,7 @@ catch
 return Array.Empty<string>();
 }
 }
-    private static string ReadTextAutoEncoding(string path)
-    {
-        byte[] bytes = File.ReadAllBytes(path);
-        try { return new UTF8Encoding(false, true).GetString(bytes); }
-        catch (DecoderFallbackException)
-        {
-            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-            return Encoding.GetEncoding(1251).GetString(bytes);
-        }
-    }
+    private string ReadTextAutoEncoding(string path) { byte[] bytes = File.ReadAllBytes(path); try { string text = new UTF8Encoding(false, true).GetString(bytes); fileEncodings[path] = new UTF8Encoding(false); return text; } catch (DecoderFallbackException) { Encoding.RegisterProvider(CodePagesEncodingProvider.Instance); var cp1251 = Encoding.GetEncoding(1251); fileEncodings[path] = cp1251; return cp1251.GetString(bytes); } }
     private FileBundle InspectFile(string filePath)
 {
 var info = new FileInfo(filePath);
@@ -910,7 +906,7 @@ try { SetWindowTheme(editor.Handle, "DarkMode_Explorer", null); ShowScrollBar(ed
 };
 if (vf.LanguageTag != "Info")
 {
-ApplySyntaxColors(editor, vf.LanguageTag);
+ApplySyntaxColors(editor, vf.LanguageTag); var recolorTimer = new System.Windows.Forms.Timer { Interval = 350 }; recolorTimer.Tick += (_, _) => { recolorTimer.Stop(); int pos = editor.SelectionStart; int len = editor.SelectionLength; ApplySyntaxColors(editor, vf.LanguageTag); editor.Select(pos, len); }; editor.TextChanged += (_, _) => { recolorTimer.Stop(); recolorTimer.Start(); }; editor.Disposed += (_, _) => recolorTimer.Dispose();
 }
 var header = new Panel
 {
@@ -1151,4 +1147,3 @@ Title = title;
 Files = files;
 }
 }
-
