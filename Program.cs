@@ -61,6 +61,7 @@ internal sealed class BcCorpWindow : Form
     private bool autoSaveOnExit = true;
     private bool treeExpanded = true;
     private string activeArchivePath = "";
+    private readonly Dictionary<VirtualFile, string> fileArchives = new Dictionary<VirtualFile, string>();
     private bool isBusy;
     private readonly Font editorFont = new Font("Consolas", 10.5f);
     private string activeTabKey = "";
@@ -203,6 +204,7 @@ internal sealed class BcCorpWindow : Form
             activeArchivePath = "";
             tree.Nodes.Clear();
             foreach (var t in openTabs.Values) { t.Editor.Dispose(); t.Header.Dispose(); }
+            fileArchives.Clear();
             openTabs.Clear();
             activeTabKey = "";
             tabStrip.Controls.Clear();
@@ -479,12 +481,12 @@ if (ext != ".exe" && ext != ".dll" && ext != ".pyd")
 try { File.WriteAllText(vf.DiskPath, content, Encoding.UTF8); } catch (Exception fex) { statusLabel.Text = " BC.Corp | Disk save error: " + fex.Message; return; }
 }
 }
-if (!string.IsNullOrEmpty(activeArchivePath) && File.Exists(activeArchivePath)
-&& string.Equals(Path.GetExtension(activeArchivePath), ".zip", StringComparison.OrdinalIgnoreCase))
+string targetZip = fileArchives.TryGetValue(vf, out string boundZip) ? boundZip : activeArchivePath; if (!string.IsNullOrEmpty(targetZip) && File.Exists(targetZip)
+&& string.Equals(Path.GetExtension(targetZip), ".zip", StringComparison.OrdinalIgnoreCase))
 {
 try
 {
-using var fs = new FileStream(activeArchivePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+using var fs = new FileStream(targetZip, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
 using var zip = new ZipArchive(fs, ZipArchiveMode.Update, false, Encoding.UTF8);
                     var matches = zip.Entries.Where(e => string.Equals(e.FullName.Replace((char)92, (char)47), vf.Name, StringComparison.OrdinalIgnoreCase) || key.EndsWith("/" + e.FullName.Replace((char)92, (char)47), StringComparison.OrdinalIgnoreCase)).Take(2).ToList(); var old = zip.GetEntry(key) ?? (matches.Count == 1 ? matches[0] : null);
                     if (old != null)
@@ -630,7 +632,7 @@ VirtualFile first = null;
 foreach (string path in filesToInspect.Distinct(StringComparer.OrdinalIgnoreCase))
 {
 statusLabel.Text = T("  BC.Corp | \u0420\u0430\u0437\u0431\u0438\u0440\u0430\u044E: ", "  BC.Corp | Inspecting: ") + Path.GetFileName(path) + "...";
-FileBundle bundle = await Task.Run(() => InspectFile(path));
+string itemArchive = fileArchives.Values.FirstOrDefault() ?? ""; FileBundle bundle = await Task.Run(() => InspectFile(path)); if (!string.IsNullOrEmpty(activeArchivePath) && path.IndexOf("BC.Corp_work", StringComparison.OrdinalIgnoreCase) >= 0) { foreach (var vfItem in bundle.Files) fileArchives[vfItem] = activeArchivePath; }
 loadedBundles.Add(bundle);
 first ??= bundle.Files.FirstOrDefault();
 }
@@ -643,6 +645,7 @@ catch (Exception ex)
 {
 statusLabel.Text = "  BC.Corp | Error: " + ex.Message;
 }
+        finally { isBusy = false; }
 }
 private static void ExtractArchive(string archivePath, string dest)
 {
@@ -657,7 +660,7 @@ string tarPath = Path.Combine(Environment.SystemDirectory, "tar.exe");
             CreateNoWindow = true,
             UseShellExecute = false
         };
-        var listPsi = new ProcessStartInfo(tarPath) { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true }; listPsi.ArgumentList.Add("-tf"); listPsi.ArgumentList.Add(archivePath); using (var lp = Process.Start(listPsi)) { if (lp != null) { string listing = lp.StandardOutput.ReadToEnd(); if (!lp.WaitForExit(15000)) { try { lp.Kill(true); } catch { } throw new TimeoutException("tar list timeout"); } var lines = listing.Split(new[] { (char)13, (char)10 }, StringSplitOptions.RemoveEmptyEntries); if (lines.Length > 2000) throw new IOException("Too many archive entries"); foreach (var ln in lines) { string norm = ln.Replace((char)92, (char)47); if (norm.StartsWith("/") || norm.Contains(":") || norm.Split((char)47).Contains("..")) throw new IOException("Unsafe archive path: " + ln); } } } psi.ArgumentList.Add("-xf");
+        var listPsi = new ProcessStartInfo(tarPath) { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true }; listPsi.ArgumentList.Add("-tvf"); listPsi.ArgumentList.Add(archivePath); using (var lp = Process.Start(listPsi)) { if (lp != null) { string listing = lp.StandardOutput.ReadToEnd(); if (!lp.WaitForExit(15000)) { try { lp.Kill(true); } catch { } throw new TimeoutException("tar list timeout"); } var lines = listing.Split(new[] { (char)13, (char)10 }, StringSplitOptions.RemoveEmptyEntries); if (lines.Length > 2000) throw new IOException("Too many archive entries"); foreach (var ln in lines) { string norm = ln.Replace((char)92, (char)47); string trimmed = ln.TrimStart(); if (trimmed.StartsWith("l") || trimmed.StartsWith("h") || ln.Contains(" -> ") || ln.Contains(" link to ")) throw new IOException("Archive links are blocked: " + ln); string entryPath = trimmed.Split((char)32, StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? ln; string normPath = entryPath.Replace((char)92, (char)47); if (normPath.StartsWith("/") || normPath.Contains(":") || normPath.Split((char)47).Contains("..")) throw new IOException("Unsafe archive path: " + ln); } } } psi.ArgumentList.Add("-xf");
         psi.ArgumentList.Add(archivePath);
         psi.ArgumentList.Add("-C");
         psi.ArgumentList.Add(dest);
@@ -690,7 +693,17 @@ catch
 return Array.Empty<string>();
 }
 }
-private FileBundle InspectFile(string filePath)
+    private static string ReadTextAutoEncoding(string path)
+    {
+        byte[] bytes = File.ReadAllBytes(path);
+        try { return new UTF8Encoding(false, true).GetString(bytes); }
+        catch (DecoderFallbackException)
+        {
+            Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+            return Encoding.GetEncoding(1251).GetString(bytes);
+        }
+    }
+    private FileBundle InspectFile(string filePath)
 {
 var info = new FileInfo(filePath);
 string ext = info.Extension.ToLowerInvariant();
@@ -706,7 +719,7 @@ _ => "Info"
 };
 string body = info.Length > 4 * 1024 * 1024
 ? "Binary file: " + info.Name + " (" + info.Length.ToString("N0") + " bytes)"
-: File.ReadAllText(filePath, Encoding.UTF8);
+: ReadTextAutoEncoding(filePath);
 string pathHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(filePath.ToLowerInvariant()))).Substring(0, 8); string folderTag = "Files/" + pathHash; string key = MakeEditKey(folderTag, info.Name); if (editsDb.TryGetValue(key, out string savedBody)) body = savedBody; list.Add(new VirtualFile(folderTag, info.Name, tag, body) { DiskPath = filePath });
 return new FileBundle(info.Name, list);
 }
@@ -772,23 +785,9 @@ catch (Exception dex) { list.Add(new VirtualFile("Info", "Decompile_Error.txt", 
             list.Add(new VirtualFile("Info", "PE_Headers.txt", "Info", report.ToString()));
 
                         var importedDlls = new List<string>();
-            var impDir = headers.PEHeader.ImportTableDirectory;
-            if (impDir.RelativeVirtualAddress > 0)
-            {
-                int RvaToOffset(int rva)
-                {
-                    foreach (var sec in headers.SectionHeaders)
-                    {
-                        int rel = rva - sec.VirtualAddress; if (rel >= 0 && rel < sec.SizeOfRawData) { int rawOff = sec.PointerToRawData + rel; if (rawOff >= 0 && rawOff < rawBytes.Length) return rawOff; }
-                    }
-                    return -1;
-                }
-                string ReadCString(int off)
-                {
-                    if (off < 0 || off >= rawBytes.Length) return "";
-                    int limit = Math.Min(rawBytes.Length, off + 260); int end = Array.IndexOf(rawBytes, (byte)0, off, limit - off); if (end < 0) end = limit;
-                    string s = Encoding.ASCII.GetString(rawBytes, off, end - off); return s.All(c => c >= 0x21 && c <= 0x7E && c != (char)63) ? s : "";
-                }
+            var impDir = headers.PEHeader.ImportTableDirectory; var delayDir = headers.PEHeader.DelayImportTableDirectory;
+            
+            int RvaToOffset(int rva) { foreach (var sec in headers.SectionHeaders) { int rel = rva - sec.VirtualAddress; if (rel >= 0 && rel < sec.SizeOfRawData) { int rawOff = sec.PointerToRawData + rel; if (rawOff >= 0 && rawOff < rawBytes.Length) return rawOff; } } return -1; } string ReadCString(int off) { if (off < 0 || off >= rawBytes.Length) return ""; int limit = Math.Min(rawBytes.Length, off + 260); int end = Array.IndexOf(rawBytes, (byte)0, off, limit - off); if (end < 0) end = limit; string str = Encoding.ASCII.GetString(rawBytes, off, end - off); return str.All(c => c >= 0x21 && c <= 0x7E && c != (char)63) ? str : ""; }
                 int descOff = RvaToOffset(impDir.RelativeVirtualAddress);
                 int impEnd = (descOff >= 0 && impDir.Size > 0) ? (int)Math.Min((long)rawBytes.Length, (long)descOff + impDir.Size) : rawBytes.Length; while (descOff >= 0 && descOff + 20 <= impEnd)
                 {
@@ -798,7 +797,7 @@ catch (Exception dex) { list.Add(new VirtualFile("Info", "Decompile_Error.txt", 
                     if (!string.IsNullOrWhiteSpace(dll)) importedDlls.Add(dll);
                     descOff += 20;
                 }
-            }
+            if (delayDir.RelativeVirtualAddress > 0) { int dOff = RvaToOffset(delayDir.RelativeVirtualAddress); int dEnd = (dOff >= 0 && delayDir.Size > 0) ? (int)Math.Min((long)rawBytes.Length, (long)dOff + delayDir.Size) : rawBytes.Length; while (dOff >= 0 && dOff + 32 <= dEnd) { int dNameRva = BitConverter.ToInt32(rawBytes, dOff + 4); if (dNameRva == 0) break; string dDll = ReadCString(RvaToOffset(dNameRva)); if (!string.IsNullOrWhiteSpace(dDll)) importedDlls.Add(dDll); dOff += 32; } }
             if (importedDlls.Count > 0)
             {
                 list.Add(new VirtualFile("Info", "Referenced_DLLs.txt", "Info", string.Join(Environment.NewLine, importedDlls.Distinct(StringComparer.OrdinalIgnoreCase))));
@@ -1152,3 +1151,4 @@ Title = title;
 Files = files;
 }
 }
+
