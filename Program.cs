@@ -61,6 +61,8 @@ internal sealed class BcCorpWindow : Form
     private bool autoSaveOnExit = true;
     private bool treeExpanded = true;
     private string activeArchivePath = "";
+    private bool isBusy;
+    private readonly Font editorFont = new Font("Consolas", 10.5f);
     private string activeTabKey = "";
     private readonly List<string> tempDirs = new List<string>();
     private readonly List<FileBundle> loadedBundles = new List<FileBundle>();
@@ -200,6 +202,7 @@ internal sealed class BcCorpWindow : Form
             loadedBundles.Clear();
             activeArchivePath = "";
             tree.Nodes.Clear();
+            foreach (var t in openTabs.Values) { t.Editor.Dispose(); t.Header.Dispose(); }
             openTabs.Clear();
             activeTabKey = "";
             tabStrip.Controls.Clear();
@@ -482,7 +485,7 @@ try
 {
 using var fs = new FileStream(activeArchivePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
 using var zip = new ZipArchive(fs, ZipArchiveMode.Update, false, Encoding.UTF8);
-var old = zip.GetEntry(key) ?? zip.Entries.SingleOrDefault(e => string.Equals(e.FullName.Replace('\\', '/'), key, StringComparison.OrdinalIgnoreCase));
+var old = zip.GetEntry(key) ?? zip.Entries.FirstOrDefault(e => string.Equals(e.FullName.Replace((char)92, (char)47), vf.Name, StringComparison.OrdinalIgnoreCase) || key.EndsWith("/" + e.FullName.Replace((char)92, (char)47), StringComparison.OrdinalIgnoreCase));
                     if (old != null)
                     {
                         string targetEntry = old.FullName;
@@ -587,7 +590,9 @@ string ext = Path.GetExtension(path).ToLowerInvariant();
 return ext == ".zip" || ext == ".7z" || ext == ".rar" || ext == ".tar" || ext == ".gz" || ext == ".tgz";
 }
 private async Task LoadPathsAsync(string[] inputs)
-{
+    {
+        if (isBusy) return;
+        isBusy = true;
 try
 {
 var filesToInspect = new List<string>();
@@ -891,7 +896,7 @@ ScrollBars = RichTextBoxScrollBars.None,
 BackColor = BgEditor,
 ForeColor = Color.FromArgb(212, 212, 212),
 BorderStyle = BorderStyle.None,
-Font = new Font("Consolas", 10.5f),
+Font = editorFont,
 DetectUrls = false,
 Tag = vf,
 Text = (vf.Content ?? "").Replace("\r\n", "\n")
