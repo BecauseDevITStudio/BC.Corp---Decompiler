@@ -463,14 +463,14 @@ SaveEntry(entry);
 private void SaveEntry(OpenTabEntry entry)
 {
 VirtualFile vf = entry.File;
-string content = entry.Editor.Text.Replace("\n", Environment.NewLine);
+string orig = vf.Content ?? ""; string nl = orig.Contains("\r\n") ? "\r\n" : (orig.Contains("\n") ? "\n" : Environment.NewLine); string content = entry.Editor.Text.Replace("\r\n", "\n").Replace("\n", nl);
 string key = MakeEditKey(vf.Folder, vf.Name);
 try
 {
 editsDb[key] = content;
 FlushEditsDb();
 vf.Content = content;
-if (!string.IsNullOrEmpty(vf.DiskPath) && File.Exists(vf.DiskPath))
+bool isTempExtract = !string.IsNullOrEmpty(vf.DiskPath) && vf.DiskPath.IndexOf("BC.Corp_work", StringComparison.OrdinalIgnoreCase) >= 0; if (!isTempExtract && !string.IsNullOrEmpty(vf.DiskPath) && File.Exists(vf.DiskPath))
 {
 string ext = Path.GetExtension(vf.DiskPath).ToLowerInvariant();
 if (ext != ".exe" && ext != ".dll" && ext != ".pyd")
@@ -485,7 +485,7 @@ try
 {
 using var fs = new FileStream(activeArchivePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
 using var zip = new ZipArchive(fs, ZipArchiveMode.Update, false, Encoding.UTF8);
-var old = zip.GetEntry(key) ?? zip.Entries.FirstOrDefault(e => string.Equals(e.FullName.Replace((char)92, (char)47), vf.Name, StringComparison.OrdinalIgnoreCase) || key.EndsWith("/" + e.FullName.Replace((char)92, (char)47), StringComparison.OrdinalIgnoreCase));
+                    var matches = zip.Entries.Where(e => string.Equals(e.FullName.Replace((char)92, (char)47), vf.Name, StringComparison.OrdinalIgnoreCase) || key.EndsWith("/" + e.FullName.Replace((char)92, (char)47), StringComparison.OrdinalIgnoreCase)).Take(2).ToList(); var old = zip.GetEntry(key) ?? (matches.Count == 1 ? matches[0] : null);
                     if (old != null)
                     {
                         string targetEntry = old.FullName;
@@ -647,7 +647,7 @@ private static void ExtractArchive(string archivePath, string dest)
 {
 if (string.Equals(Path.GetExtension(archivePath), ".zip", StringComparison.OrdinalIgnoreCase))
 {
-ZipFile.ExtractToDirectory(archivePath, dest, true);
+string rootFull = Path.GetFullPath(dest) + Path.DirectorySeparatorChar; long total = 0; int count = 0; using var za = ZipFile.OpenRead(archivePath); foreach (var en in za.Entries) { if (++count > 2000) throw new IOException("Too many files"); string target = Path.GetFullPath(Path.Combine(dest, en.FullName)); if (!target.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase)) throw new IOException("Unsafe path"); if (string.IsNullOrEmpty(en.Name)) { Directory.CreateDirectory(target); continue; } Directory.CreateDirectory(Path.GetDirectoryName(target)); using var src = en.Open(); using var dst = File.Create(target); byte[] buf = new byte[81920]; int r; while ((r = src.Read(buf, 0, buf.Length)) > 0) { total += r; if (total > 268435456) throw new IOException("Archive too large"); dst.Write(buf, 0, r); } }
 return;
 }
 string tarPath = Path.Combine(Environment.SystemDirectory, "tar.exe");
@@ -656,7 +656,7 @@ string tarPath = Path.Combine(Environment.SystemDirectory, "tar.exe");
             CreateNoWindow = true,
             UseShellExecute = false
         };
-        psi.ArgumentList.Add("-xf");
+        var listPsi = new ProcessStartInfo(tarPath) { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true }; listPsi.ArgumentList.Add("-tf"); listPsi.ArgumentList.Add(archivePath); using (var lp = Process.Start(listPsi)) { if (lp != null) { string listing = lp.StandardOutput.ReadToEnd(); if (!lp.WaitForExit(15000)) { try { lp.Kill(true); } catch { } throw new TimeoutException("tar list timeout"); } var lines = listing.Split(new[] { (char)13, (char)10 }, StringSplitOptions.RemoveEmptyEntries); if (lines.Length > 2000) throw new IOException("Too many archive entries"); foreach (var ln in lines) { string norm = ln.Replace((char)92, (char)47); if (norm.StartsWith("/") || norm.Contains(":") || norm.Split((char)47).Contains("..")) throw new IOException("Unsafe archive path: " + ln); } } } psi.ArgumentList.Add("-xf");
         psi.ArgumentList.Add(archivePath);
         psi.ArgumentList.Add("-C");
         psi.ArgumentList.Add(dest);
@@ -706,9 +706,7 @@ _ => "Info"
 string body = info.Length > 4 * 1024 * 1024
 ? "Binary file: " + info.Name + " (" + info.Length.ToString("N0") + " bytes)"
 : File.ReadAllText(filePath, Encoding.UTF8);
-string pathHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(filePath.ToLowerInvariant()))).Substring(0, 8); string key = MakeEditKey("Files/" + pathHash, info.Name);
-if (editsDb.TryGetValue(key, out string savedBody)) body = savedBody;
-string folderTag = "Files/" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(filePath.ToLowerInvariant()))).Substring(0, 8); list.Add(new VirtualFile(folderTag, info.Name, tag, body) { DiskPath = filePath });
+string pathHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(filePath.ToLowerInvariant()))).Substring(0, 8); string folderTag = "Files/" + pathHash; string key = MakeEditKey(folderTag, info.Name); if (editsDb.TryGetValue(key, out string savedBody)) body = savedBody; list.Add(new VirtualFile(folderTag, info.Name, tag, body) { DiskPath = filePath });
 return new FileBundle(info.Name, list);
 }
 bool hasMeta = false;
@@ -738,8 +736,7 @@ var types = dec.TypeSystem.MainModule.TopLevelTypeDefinitions
 foreach (ITypeDefinition t in types)
 {
 string ns = string.IsNullOrWhiteSpace(t.Namespace) ? "Global" : t.Namespace.Replace((char)46, (char)47);
-string safe = SanitizeName(t.Name);
-string folder = "CSharp/" + ns;
+string safe = SanitizeName(t.Name) + (t.TypeParameterCount > 0 ? "_" + t.TypeParameterCount : ""); string folder = "CSharp/" + SanitizeName(info.Name) + "/" + ns;
 string fileName = safe + ".cs";
 string key = MakeEditKey(folder, fileName);
 string code = editsDb.TryGetValue(key, out string savedCs)
@@ -753,7 +750,7 @@ catch (Exception dex) { list.Add(new VirtualFile("Info", "Decompile_Error.txt", 
 }
         try
         {
-            byte[] rawBytes = File.ReadAllBytes(filePath);
+            if (info.Length > 134217728) throw new IOException("PE exceeds 128 MB"); byte[] rawBytes = File.ReadAllBytes(filePath);
             using var fs2 = new MemoryStream(rawBytes);
             using var pe2 = new PEReader(fs2);
             var headers = pe2.PEHeaders;
@@ -792,7 +789,7 @@ catch (Exception dex) { list.Add(new VirtualFile("Info", "Decompile_Error.txt", 
                     string s = Encoding.ASCII.GetString(rawBytes, off, end - off); return s.All(c => c >= 0x21 && c <= 0x7E && c != (char)63) ? s : "";
                 }
                 int descOff = RvaToOffset(impDir.RelativeVirtualAddress);
-                while (descOff >= 0 && descOff + 20 <= rawBytes.Length)
+                int impEnd = impDir.Size > 0 ? Math.Min(rawBytes.Length, RvaToOffset(impDir.RelativeVirtualAddress) + impDir.Size) : rawBytes.Length; while (descOff >= 0 && descOff + 20 <= impEnd)
                 {
                     int nameRva = BitConverter.ToInt32(rawBytes, descOff + 12);
                     if (nameRva == 0) break;
