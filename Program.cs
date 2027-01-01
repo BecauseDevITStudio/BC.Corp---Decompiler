@@ -722,7 +722,56 @@ return new FileBundle(info.Name + " (.NET)", list);
 }
 catch { }
 }
-return new FileBundle(info.Name + " (Native)", list);
+        try
+        {
+            byte[] rawBytes = File.ReadAllBytes(filePath);
+            using var fs2 = new MemoryStream(rawBytes);
+            using var pe2 = new PEReader(fs2);
+            var headers = pe2.PEHeaders;
+
+            var report = new StringBuilder();
+            report.AppendLine("File: " + info.Name);
+            report.AppendLine("Size: " + info.Length.ToString("N0") + " bytes");
+            report.AppendLine("Machine: " + headers.CoffHeader.Machine);
+            report.AppendLine("Subsystem: " + headers.PEHeader.Subsystem);
+            report.AppendLine("ImageBase: 0x" + headers.PEHeader.ImageBase.ToString("X"));
+            report.AppendLine("EntryPoint RVA: 0x" + headers.PEHeader.AddressOfEntryPoint.ToString("X"));
+            report.AppendLine();
+            report.AppendLine("[Sections]");
+            foreach (var s in headers.SectionHeaders)
+            {
+                report.AppendLine($"{s.Name,-10} VirtualAddr=0x{s.VirtualAddress:X8} VirtualSize=0x{s.VirtualSize:X8} RawSize=0x{s.SizeOfRawData:X8}");
+            }
+            list.Add(new VirtualFile("Info", "PE_Headers.txt", "Info", report.ToString()));
+
+            string ascii = Encoding.Latin1.GetString(rawBytes);
+            var dllImports = Regex.Matches(ascii, @"\b[A-Za-z0-9_.-]{3,40}\.dll\b", RegexOptions.IgnoreCase)
+                .Select(m => m.Value)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
+                .Take(120)
+                .ToList();
+            if (dllImports.Count > 0)
+            {
+                list.Add(new VirtualFile("Info", "Referenced_DLLs.txt", "Info", string.Join(Environment.NewLine, dllImports)));
+            }
+
+            var strings = Regex.Matches(ascii, @"[\x20-\x7E]{6,100}")
+                .Select(m => m.Value)
+                .Distinct()
+                .Take(400)
+                .ToList();
+            if (strings.Count > 0)
+            {
+                list.Add(new VirtualFile("Info", "ASCII_Strings.txt", "Info", string.Join(Environment.NewLine, strings)));
+            }
+        }
+        catch (Exception ex)
+        {
+            list.Add(new VirtualFile("Info", "PE_Error.txt", "Info", ex.Message));
+        }
+
+        return new FileBundle(info.Name + " (Native PE)", list);
 }
 private void RebuildTree()
 {
