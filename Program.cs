@@ -377,6 +377,7 @@ FormClosing += (_, _) =>
 {
 if (autoSaveOnExit) SaveAllOpenTabs();
 CleanupTempDirs();
+            editorFont.Dispose();
 };
 ApplyLanguage();
 }
@@ -789,7 +790,7 @@ catch (Exception dex) { list.Add(new VirtualFile("Info", "Decompile_Error.txt", 
                     string s = Encoding.ASCII.GetString(rawBytes, off, end - off); return s.All(c => c >= 0x21 && c <= 0x7E && c != (char)63) ? s : "";
                 }
                 int descOff = RvaToOffset(impDir.RelativeVirtualAddress);
-                int impEnd = impDir.Size > 0 ? Math.Min(rawBytes.Length, RvaToOffset(impDir.RelativeVirtualAddress) + impDir.Size) : rawBytes.Length; while (descOff >= 0 && descOff + 20 <= impEnd)
+                int impEnd = (descOff >= 0 && impDir.Size > 0) ? (int)Math.Min((long)rawBytes.Length, (long)descOff + impDir.Size) : rawBytes.Length; while (descOff >= 0 && descOff + 20 <= impEnd)
                 {
                     int nameRva = BitConverter.ToInt32(rawBytes, descOff + 12);
                     if (nameRva == 0) break;
