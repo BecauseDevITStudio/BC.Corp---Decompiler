@@ -53,9 +53,8 @@ Static inspection reads file structure without running the binary, so it does no
 
 ## Screenshots
 
-<img width="2560" height="1600" alt="2026-12-31_16-01-59" src="https://github.com" />
-<img width="2560" height="1600" alt="2026-12-31_16-01-58" src="https://github.com" />
-<img width="2560" height="1600" alt="2026-12-31_16-01-57" src="https://github.com" />
-<img width="2560" height="1600" alt="2026-12-31_16-01-46" src="https://github.com" />
-<img width="2560" height="1600" alt="2026-12-31_16-01-35" src="https://github.com" />
-<img width="2560" height="1600" alt="2026-12-31_16-00-14" src="https://github.com" />
+<img width="2560" height="1600" alt="2027-01-01_16-53-03" src="https://github.com/user-attachments/assets/42ddf675-2bd5-441b-9ce3-d880c0c76a74" />
+<img width="2560" height="1600" alt="2027-01-01_16-52-47" src="https://github.com/user-attachments/assets/4354c0a8-bc41-4689-8d4b-6643bcea5e3b" />
+<img width="2560" height="1600" alt="2027-01-01_16-52-26" src="https://github.com/user-attachments/assets/8cf3cd11-08b7-4159-8156-dc0ae5efac3b" />
+<img width="2560" height="1600" alt="2027-01-01_16-51-33" src="https://github.com/user-attachments/assets/6dbe87b7-af31-4e41-81bb-87357876c928" />
+<img width="2560" height="1600" alt="2027-01-01_16-51-15" src="https://github.com/user-attachments/assets/cb3320ff-6c43-4189-a830-d8557f4384bd" />
