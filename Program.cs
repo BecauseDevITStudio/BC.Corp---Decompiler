@@ -1,4 +1,4 @@
-#nullable disable
+﻿#nullable disable
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -308,6 +308,8 @@ sideTop.Controls.Add(sideTitle);
 treeIcons.Images.Add("cs", MakeBadgeIcon(Color.FromArgb(52, 132, 82), "C#"));
 treeIcons.Images.Add("cpp", MakeBadgeIcon(Color.FromArgb(58, 114, 186), "C+"));
 treeIcons.Images.Add("py", MakeBadgeIcon(Color.FromArgb(182, 142, 46), "PY"));
+        treeIcons.Images.Add("rs", MakeBadgeIcon(Color.FromArgb(196, 108, 62), "RS"));
+        treeIcons.Images.Add("go", MakeBadgeIcon(Color.FromArgb(56, 168, 196), "GO"));;
 treeIcons.Images.Add("info", MakeBadgeIcon(Color.FromArgb(88, 96, 112), "IN"));
 var bcBmp = new Bitmap(16, 16);
 using (var bg = Graphics.FromImage(bcBmp)) { DrawMiniEmblem(bg, 8, 8); }
@@ -406,8 +408,7 @@ viewFilter.Items.AddRange(new object[]
 T("\u0412\u0441\u0435 \u0440\u0430\u0437\u0434\u0435\u043B\u044B", "All sections"),
 "C#",
 "C++",
-"Python",
-"Info"
+"Python", "Rust", "Go", "Info"
 });
 viewFilter.SelectedIndex = prev;
 statusLabel.Text = T("  BC.Corp | \u0413\u043E\u0442\u043E\u0432\u043E | \u0421\u043E\u0445\u0440\u0430\u043D\u0451\u043D\u043D\u044B\u0445 \u043F\u0440\u0430\u0432\u043E\u043A: ", "  BC.Corp | Ready | Saved edits: ") + editsDb.Count;
@@ -487,7 +488,7 @@ using Stream es = created.Open();
 using var sw = new StreamWriter(es, new UTF8Encoding(false));
 sw.Write(content);
 }
-catch { }
+catch (Exception zex) { statusLabel.Text = " BC.Corp | ZIP error: " + zex.Message; return; }
 }
 statusLabel.Text = T("  BC.Corp | \u0421\u043E\u0445\u0440\u0430\u043D\u0435\u043D\u043E: ", "  BC.Corp | Saved: ") + key
 + T(" (\u0432\u0441\u0435\u0433\u043E \u043F\u0440\u0430\u0432\u043E\u043A: ", " (total edits: ") + editsDb.Count + ")";
@@ -609,7 +610,7 @@ statusLabel.Text = T("  BC.Corp | \u0424\u0430\u0439\u043B\u044B \u043D\u0435 \u
 return;
 }
 VirtualFile first = null;
-foreach (string path in filesToInspect.Distinct(StringComparer.OrdinalIgnoreCase).Take(60))
+foreach (string path in filesToInspect.Distinct(StringComparer.OrdinalIgnoreCase))
 {
 statusLabel.Text = T("  BC.Corp | \u0420\u0430\u0437\u0431\u0438\u0440\u0430\u044E: ", "  BC.Corp | Inspecting: ") + Path.GetFileName(path) + "...";
 FileBundle bundle = await Task.Run(() => InspectFile(path));
@@ -652,7 +653,7 @@ return Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
 string ext = Path.GetExtension(f).ToLowerInvariant();
 return (ext == ".dll" || ext == ".exe") ? 2 : 1;
 })
-.Take(50)
+
 .ToArray();
 }
 catch
@@ -671,7 +672,7 @@ string tag = ext switch
 {
 ".cs" => "C#",
 ".cpp" or ".c" or ".h" or ".hpp" => "C++",
-".py" or ".pyw" or ".pyi" => "Python",
+".py" or ".pyw" or ".pyi" => "Python", ".rs" => "Rust", ".go" => "Go",
 _ => "Info"
 };
 string body = info.Length > 4 * 1024 * 1024
@@ -704,7 +705,7 @@ try
 var dec = new CSharpDecompiler(filePath, new DecompilerSettings { ThrowOnAssemblyResolveErrors = false });
 var types = dec.TypeSystem.MainModule.TopLevelTypeDefinitions
 .Where(t => !t.Name.StartsWith("<", StringComparison.Ordinal))
-.Take(120)
+
 .ToList();
 foreach (ITypeDefinition t in types)
 {
@@ -720,7 +721,7 @@ list.Add(new VirtualFile(folder, fileName, "C#", code));
 }
 return new FileBundle(info.Name + " (.NET)", list);
 }
-catch { }
+catch (Exception dex) { list.Add(new VirtualFile("Info", "Decompile_Error.txt", "Info", dex.ToString())); }
 }
         try
         {
@@ -744,22 +745,45 @@ catch { }
             }
             list.Add(new VirtualFile("Info", "PE_Headers.txt", "Info", report.ToString()));
 
-            string ascii = Encoding.Latin1.GetString(rawBytes);
-            var dllImports = Regex.Matches(ascii, @"\b[A-Za-z0-9_.-]{3,40}\.dll\b", RegexOptions.IgnoreCase)
-                .Select(m => m.Value)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
-                .Take(120)
-                .ToList();
-            if (dllImports.Count > 0)
+                        var importedDlls = new List<string>();
+            var impDir = headers.PEHeader.ImportTableDirectory;
+            if (impDir.RelativeVirtualAddress > 0)
             {
-                list.Add(new VirtualFile("Info", "Referenced_DLLs.txt", "Info", string.Join(Environment.NewLine, dllImports)));
+                int RvaToOffset(int rva)
+                {
+                    foreach (var sec in headers.SectionHeaders)
+                    {
+                        int span = Math.Max(sec.VirtualSize, sec.SizeOfRawData);
+                        if (rva >= sec.VirtualAddress && rva < sec.VirtualAddress + span)
+                            return sec.PointerToRawData + (rva - sec.VirtualAddress);
+                    }
+                    return -1;
+                }
+                string ReadCString(int off)
+                {
+                    if (off < 0 || off >= rawBytes.Length) return "";
+                    int end = Array.IndexOf(rawBytes, (byte)0, off);
+                    if (end < 0) end = rawBytes.Length;
+                    return Encoding.ASCII.GetString(rawBytes, off, end - off);
+                }
+                int descOff = RvaToOffset(impDir.RelativeVirtualAddress);
+                while (descOff >= 0 && descOff + 20 <= rawBytes.Length)
+                {
+                    int nameRva = BitConverter.ToInt32(rawBytes, descOff + 12);
+                    if (nameRva == 0) break;
+                    string dll = ReadCString(RvaToOffset(nameRva));
+                    if (!string.IsNullOrWhiteSpace(dll)) importedDlls.Add(dll);
+                    descOff += 20;
+                }
             }
-
-            var strings = Regex.Matches(ascii, @"[\x20-\x7E]{6,100}")
+            if (importedDlls.Count > 0)
+            {
+                list.Add(new VirtualFile("Info", "Referenced_DLLs.txt", "Info", string.Join(Environment.NewLine, importedDlls.Distinct(StringComparer.OrdinalIgnoreCase))));
+            }
+            string ascii = Encoding.Latin1.GetString(rawBytes);var strings = Regex.Matches(ascii, @"[\x20-\x7E]{6,100}")
                 .Select(m => m.Value)
                 .Distinct()
-                .Take(400)
+                
                 .ToList();
             if (strings.Count > 0)
             {
@@ -788,7 +812,7 @@ foreach (VirtualFile vf in b.Files)
 if (fi == 1 && vf.LanguageTag != "C#") continue;
 if (fi == 2 && vf.LanguageTag != "C++") continue;
 if (fi == 3 && vf.LanguageTag != "Python") continue;
-if (fi == 4 && vf.LanguageTag != "Info") continue;
+if (fi == 4 && vf.LanguageTag != "Rust") continue; if (fi == 5 && vf.LanguageTag != "Go") continue; if (fi == 6 && vf.LanguageTag != "Info") continue;
 if (q.Length > 0 && vf.Name.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0 && b.Title.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0) continue;
 TreeNode cur = root;
 if (!string.IsNullOrEmpty(vf.Folder))
@@ -806,7 +830,7 @@ map[acc] = fn;
 cur = fn;
 }
 }
-string ik = vf.LanguageTag == "C#" ? "cs" : vf.LanguageTag == "C++" ? "cpp" : vf.LanguageTag == "Python" ? "py" : "info";
+string ik = vf.LanguageTag == "C#" ? "cs" : vf.LanguageTag == "C++" ? "cpp" : vf.LanguageTag == "Python" ? "py" : vf.LanguageTag == "Rust" ? "rs" : vf.LanguageTag == "Go" ? "go" : "info";
 cur.Nodes.Add(new TreeNode(vf.Name) { Tag = vf, ImageKey = ik, SelectedImageKey = ik });
 }
 if (root.Nodes.Count > 0) tree.Nodes.Add(root);
@@ -852,7 +876,7 @@ editor.HandleCreated += (_, _) =>
 {
 try { SetWindowTheme(editor.Handle, "DarkMode_Explorer", null); ShowScrollBar(editor.Handle, 3, false); } catch { }
 };
-if (vf.LanguageTag != "Info" && editor.TextLength <= 80000)
+if (vf.LanguageTag != "Info")
 {
 ApplySyntaxColors(editor, vf.LanguageTag);
 }
@@ -953,9 +977,7 @@ Color kw = Color.FromArgb(86, 156, 214);
 Color tp = Color.FromArgb(78, 201, 176);
 Color st = Color.FromArgb(206, 145, 120);
 Color cm = Color.FromArgb(106, 153, 85);
-string kwRx = tag == "Python"
-? @"\b(class|def|return|if|elif|else|for|while|import|from|pass|None|True|False|self)\b"
-: @"\b(using|namespace|public|private|internal|protected|static|sealed|class|struct|enum|interface|void|var|new|return|if|else|foreach|for|while|try|catch|async|await|null|true|false)\b";
+string kwRx = tag == "Python" ? @"\b(class|def|return|if|elif|else|for|while|import|from|pass|None|True|False|self)\b" : tag == "Rust" ? @"\b(fn|let|mut|pub|struct|enum|impl|trait|match|use|mod|crate|self|Self|return|if|else|for|while|loop|async|await|Some|None|Ok|Err)\b" : tag == "Go" ? @"\b(package|import|func|var|const|type|struct|interface|return|if|else|for|range|switch|case|go|defer|chan|map|nil|true|false)\b" : @"\b(using|namespace|public|private|internal|protected|static|sealed|class|struct|enum|interface|void|var|new|return|if|else|foreach|for|while|try|catch|async|await|null|true|false)\b";
 string tpRx = @"\b(int|uint|long|short|byte|bool|float|double|char|string|object|IntPtr|Guid|Task)\b";
 string dq = ((char)34).ToString();
 string stRx = dq + "[^" + dq + "\r\n]*" + dq;
