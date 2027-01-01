@@ -432,7 +432,7 @@ catch { }
 }
 private void FlushEditsDb()
 {
-Directory.CreateDirectory(Path.GetDirectoryName(EditsDbPath)); string tmp = EditsDbPath + ".tmp";
+Directory.CreateDirectory(Path.GetDirectoryName(EditsDbPath)); string tmp = EditsDbPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
 string json = JsonSerializer.Serialize(editsDb, new JsonSerializerOptions { WriteIndented = true });
 File.WriteAllText(tmp, json, Encoding.UTF8);
 File.Move(tmp, EditsDbPath, true);
@@ -494,7 +494,7 @@ var old = zip.GetEntry(key) ?? zip.Entries.SingleOrDefault(e => string.Equals(e.
                     }
                     else
                     {
-                        statusLabel.Text = " BC.Corp | Saved to edits DB (archive entry path not matched): " + key;
+                        statusLabel.Text = " BC.Corp | Saved to edits DB (archive entry path not matched): " + key; return;
                     }
 }
 catch (Exception zex) { statusLabel.Text = " BC.Corp | ZIP error: " + zex.Message; return; }
@@ -645,14 +645,26 @@ if (string.Equals(Path.GetExtension(archivePath), ".zip", StringComparison.Ordin
 ZipFile.ExtractToDirectory(archivePath, dest, true);
 return;
 }
-string q = ((char)34).ToString();
-var psi = new ProcessStartInfo("tar.exe", "-xf " + q + archivePath + q + " -C " + q + dest + q)
-{
-CreateNoWindow = true,
-UseShellExecute = false
-};
-using var proc = Process.Start(psi);
-if (proc != null) { proc.WaitForExit(); if (proc.ExitCode != 0) throw new IOException("tar.exe exit code " + proc.ExitCode); }
+string tarPath = Path.Combine(Environment.SystemDirectory, "tar.exe");
+        var psi = new ProcessStartInfo(tarPath)
+        {
+            CreateNoWindow = true,
+            UseShellExecute = false
+        };
+        psi.ArgumentList.Add("-xf");
+        psi.ArgumentList.Add(archivePath);
+        psi.ArgumentList.Add("-C");
+        psi.ArgumentList.Add(dest);
+        using var proc = Process.Start(psi);
+        if (proc != null)
+        {
+            if (!proc.WaitForExit(30000))
+            {
+                try { proc.Kill(true); } catch { }
+                throw new TimeoutException("tar.exe timed out after 30s");
+            }
+            if (proc.ExitCode != 0) throw new IOException("tar.exe exit code " + proc.ExitCode);
+        }
 }
 private static string[] CollectFiles(string root)
 {
@@ -689,9 +701,9 @@ _ => "Info"
 string body = info.Length > 4 * 1024 * 1024
 ? "Binary file: " + info.Name + " (" + info.Length.ToString("N0") + " bytes)"
 : File.ReadAllText(filePath, Encoding.UTF8);
-string pathHash = Math.Abs(filePath.ToLowerInvariant().GetHashCode()).ToString("X8"); string key = MakeEditKey("Files/" + pathHash, info.Name);
+string pathHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(filePath.ToLowerInvariant()))).Substring(0, 8); string key = MakeEditKey("Files/" + pathHash, info.Name);
 if (editsDb.TryGetValue(key, out string savedBody)) body = savedBody;
-string folderTag = "Files/" + Math.Abs(filePath.ToLowerInvariant().GetHashCode()).ToString("X8"); list.Add(new VirtualFile(folderTag, info.Name, tag, body) { DiskPath = filePath });
+string folderTag = "Files/" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(filePath.ToLowerInvariant()))).Substring(0, 8); list.Add(new VirtualFile(folderTag, info.Name, tag, body) { DiskPath = filePath });
 return new FileBundle(info.Name, list);
 }
 bool hasMeta = false;
@@ -772,7 +784,7 @@ catch (Exception dex) { list.Add(new VirtualFile("Info", "Decompile_Error.txt", 
                 {
                     if (off < 0 || off >= rawBytes.Length) return "";
                     int limit = Math.Min(rawBytes.Length, off + 260); int end = Array.IndexOf(rawBytes, (byte)0, off, limit - off); if (end < 0) end = limit;
-                    return Encoding.ASCII.GetString(rawBytes, off, end - off);
+                    string s = Encoding.ASCII.GetString(rawBytes, off, end - off); return s.All(c => c >= 0x21 && c <= 0x7E && c != (char)63) ? s : "";
                 }
                 int descOff = RvaToOffset(impDir.RelativeVirtualAddress);
                 while (descOff >= 0 && descOff + 20 <= rawBytes.Length)
@@ -972,6 +984,8 @@ if (!openTabs.TryGetValue(key, out OpenTabEntry entry)) return;
 if (autoSaveOnExit) SaveEntry(entry);
 openTabs.Remove(key);
 tabStrip.Controls.Remove(entry.Header);
+        entry.Editor.Dispose();
+        entry.Header.Dispose();
 if (openTabs.Count == 0)
 {
 activeTabKey = "";
